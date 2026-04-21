@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -11,7 +10,7 @@
             padding: 0;
             box-sizing: border-box;
         }
-        
+
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             display: flex;
@@ -20,7 +19,7 @@
             min-height: 100vh;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
         }
-        
+
         .container {
             background: white;
             padding: 50px;
@@ -29,33 +28,34 @@
             width: 100%;
             max-width: 400px;
         }
-        
+
         h1 {
             text-align: center;
             color: #333;
             margin-bottom: 10px;
             font-size: 28px;
         }
-        
+
         .subtitle {
             text-align: center;
             color: #666;
             margin-bottom: 30px;
             font-size: 14px;
         }
-        
+
         .form-group {
             margin-bottom: 20px;
         }
-        
+
         label {
             display: block;
             margin-bottom: 8px;
             color: #333;
             font-weight: 600;
         }
-        
-        input[type="password"] {
+
+        input[type="password"],
+        input[type="text"] {
             width: 100%;
             padding: 12px;
             border: 2px solid #e0e0e0;
@@ -63,13 +63,14 @@
             font-size: 16px;
             transition: border-color 0.3s;
         }
-        
-        input[type="password"]:focus {
+
+        input[type="password"]:focus,
+        input[type="text"]:focus {
             outline: none;
             border-color: #667eea;
             box-shadow: 0 0 5px rgba(102, 126, 234, 0.3);
         }
-        
+
         button {
             width: 100%;
             padding: 12px;
@@ -83,15 +84,20 @@
             transition: background-color 0.3s;
             margin-top: 10px;
         }
-        
+
         button:hover {
             background-color: #764ba2;
         }
-        
+
         button:active {
             transform: scale(0.98);
         }
-        
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
         .error-message {
             color: #d32f2f;
             font-size: 14px;
@@ -99,7 +105,7 @@
             display: none;
             text-align: center;
         }
-        
+
         .success-message {
             color: #388e3c;
             font-size: 14px;
@@ -107,7 +113,7 @@
             display: none;
             text-align: center;
         }
-        
+
         .eye-icon {
             cursor: pointer;
             float: right;
@@ -123,67 +129,101 @@
     <div class="container">
         <h1>🔐 Secure Access</h1>
         <p class="subtitle">Enter password to access Power BI Report</p>
-        
+
         <form id="passwordForm">
             <div class="form-group">
                 <label for="password">Password:</label>
-                <input 
-                    type="password" 
-                    id="password" 
+                <input
+                    type="password"
+                    id="password"
                     placeholder="Enter your password"
                     required
                 >
                 <span class="eye-icon" onclick="togglePassword()">👁️</span>
             </div>
-            
-            <button type="submit">Access Report</button>
-            
+
+            <button type="submit" id="submitBtn">Access Report</button>
+
             <div class="error-message" id="errorMessage">
                 ❌ Incorrect password. Please try again.
             </div>
-            
+
             <div class="success-message" id="successMessage">
                 ✓ Password correct! Redirecting...
             </div>
         </form>
     </div>
-
     <script>
-        // ===== CONFIGURATION =====
-        // Change this password to your desired password
-        const CORRECT_PASSWORD = "powerbi@2024";
-        
-        // Your Power BI link
-        const POWERBI_LINK = "https://app.powerbi.com/view?r=eyJrIjoiYWQ2M2JiOTgtMTUxMi00MDIyLWJlZGQtYjNiZmNjMDI4YmFhIiwidCI6IjNkZmI3Mjk1LTI5NDAtNDg2Yy04NmQ2LWRmN2NiNzVmZThkMyIsImMiOjl9";
-        
+        // ===== ENCRYPTED CONFIGURATION =====
+        // The Power BI URL is encrypted with the password using AES-256-GCM
+        // (key derived via PBKDF2-SHA256, 250,000 iterations).
+        // No plaintext URL or password lives in this file. A wrong password
+        // causes decryption to fail, so access cannot be forged.
+        const ENC = {
+            ct:   "mZ2zm/y5UtDDPpXDD3W1u+duIrxzaR20VOk+xmA6Xgu+VgthrYXrDVV2SWARFrtw62yaB8BrYbXzb+UTr4HyVCHAv5H+sYQHdhFqydRwaPHc09uNY3kY6ulJfij0KLLOdYNq2FQJau4Rqyd+V0drgXnrSxhJGlwso8IT8TxtypHBgAOJ3Xlwn8QQicgksR9iagmtG/PFX7PfDlZP71AYLLIvOS+hxs8dGcMb",
+            salt: "T9GFTTzr/yuNGRJUBs8yRw==",
+            iv:   "cFrsgM2rLWlKlb68"
+        };
         // ===== END CONFIGURATION =====
 
         const form = document.getElementById('passwordForm');
         const passwordInput = document.getElementById('password');
         const errorMessage = document.getElementById('errorMessage');
         const successMessage = document.getElementById('successMessage');
+        const submitBtn = document.getElementById('submitBtn');
 
-        form.addEventListener('submit', function(e) {
+        function fromB64(s) {
+            return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+        }
+
+        async function deriveKey(password, salt) {
+            const pwKey = await crypto.subtle.importKey(
+                "raw",
+                new TextEncoder().encode(password),
+                { name: "PBKDF2" },
+                false,
+                ["deriveKey"]
+            );
+            return crypto.subtle.deriveKey(
+                { name: "PBKDF2", salt: salt, iterations: 250000, hash: "SHA-256" },
+                pwKey,
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["decrypt"]
+            );
+        }
+
+        async function decryptUrl(password) {
+            const key = await deriveKey(password, fromB64(ENC.salt));
+            const plain = await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv: fromB64(ENC.iv) },
+                key,
+                fromB64(ENC.ct)
+            );
+            return new TextDecoder().decode(plain);
+        }
+
+        form.addEventListener('submit', async function(e) {
             e.preventDefault();
-            
             const enteredPassword = passwordInput.value;
-            
-            // Clear previous messages
+
             errorMessage.style.display = 'none';
             successMessage.style.display = 'none';
-            
-            // Check password
-            if (enteredPassword === CORRECT_PASSWORD) {
+            submitBtn.disabled = true;
+
+            try {
+                const url = await decryptUrl(enteredPassword);
+                // Decryption succeeded = password was correct.
                 successMessage.style.display = 'block';
-                
-                // Redirect to Power BI link after 2 seconds
                 setTimeout(() => {
-                    window.location.href = POWERBI_LINK;
+                    window.location.href = url;
                 }, 2000);
-            } else {
+            } catch (_) {
+                // AES-GCM authentication failed => wrong password.
                 errorMessage.style.display = 'block';
                 passwordInput.value = '';
                 passwordInput.focus();
+                submitBtn.disabled = false;
             }
         });
 
